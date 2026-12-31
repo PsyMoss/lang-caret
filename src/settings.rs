@@ -160,6 +160,7 @@ pub unsafe fn open(inst: HINSTANCE) {
         lpfnWndProc: Some(wndproc),
         hInstance: inst,
         lpszClassName: class,
+        hIcon: crate::icon(LIM_LARGE),
         hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
         hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as usize as _),
         ..Default::default()

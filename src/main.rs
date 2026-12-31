@@ -20,6 +20,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Controls::{LoadIconMetric, LIM_SMALL, _LI_METRIC};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -229,11 +230,17 @@ unsafe fn menu(hwnd: HWND) {
     }
 }
 
+/// The program's own icon (assets/icon.ico) in the size that fits the current screen scale.
+unsafe fn icon(size: _LI_METRIC) -> HICON {
+    let own = GetModuleHandleW(None).and_then(|m| LoadIconMetric(Some(m.into()), PCWSTR(1 as _), size));
+    own.or_else(|_| LoadIconW(None, IDI_APPLICATION)).unwrap_or_default()
+}
+
 unsafe fn tray(hwnd: HWND, msg: NOTIFY_ICON_MESSAGE) {
     let mut n = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() };
     n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     n.uCallbackMessage = WM_TRAY;
-    n.hIcon = LoadIconW(None, IDI_INFORMATION).unwrap_or_default();
+    n.hIcon = icon(LIM_SMALL);
     for (d, s) in n.szTip.iter_mut().zip(wide(i18n::t().tip).into_iter().take(127)) {
         *d = s;
     }

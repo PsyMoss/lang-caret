@@ -1,4 +1,4 @@
-# lang-caret
+# <img src="docs/icon.png" width="40" alt=""> lang-caret
 
 **See your keyboard language right where you type.** A small colored label (`EN`, `RU`, `HE`, `UA`, ...) sits under
 the blinking text cursor and moves with it, so you notice the wrong layout before you type half a sentence in it.
