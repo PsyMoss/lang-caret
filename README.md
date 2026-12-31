@@ -7,6 +7,11 @@ the blinking text cursor and moves with it, so you notice the wrong layout befor
 
 For Windows 10 and 11. One small program written in Rust, no installer.
 
+**[Download lang-caret.exe](https://github.com/PsyMoss/lang-caret/releases/latest/download/lang-caret.exe)**, put it in
+any folder of yours and run it. The file is not signed, so Windows may warn you the first time: *More info*, then
+*Run anyway*. An icon appears near the clock; click it for **Settings**, **Pause**, **Start with Windows** and
+**Exit**. Starting the program again opens the settings.
+
 ## Features
 
 - Follows the text cursor; if there is no room below the line, it moves above it.
@@ -15,12 +20,18 @@ For Windows 10 and 11. One small program written in Rust, no installer.
 - Hides itself in full-screen games and videos. Clicks go through it.
 - If an app does not report its text cursor, the label appears next to the mouse for 1.5 seconds after you switch
   the language.
-- Does not read what you type and does not use the network. It only asks Windows for the cursor position and the
-  current layout.
+- Does not read what you type: it only asks Windows for the cursor position and the current layout.
+- Uses the network only when you press **Check for updates**. The new version is downloaded from this page, verified,
+  and started in place of the old one.
 
 ![Settings window](docs/settings.png)
 
-## Build and run
+## Problems and ideas
+
+[Write here](https://github.com/PsyMoss/lang-caret/issues/new/choose), in any language, or press **Feedback** in the
+settings.
+
+## Build it yourself
 
 You need [Rust](https://rustup.rs) with the MSVC toolchain.
 
@@ -30,9 +41,6 @@ cd lang-caret
 cargo build --release
 target\release\lang-caret.exe
 ```
-
-An icon appears near the clock. Click it for **Settings**, **Pause**, **Start with Windows** and **Exit**. Starting
-the program a second time opens the settings.
 
 Settings are stored in the registry under `HKCU\Software\LangCaret`. To remove the program, turn off *Start with
 Windows*, exit, and delete the file and that key.

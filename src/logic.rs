@@ -63,6 +63,25 @@ pub fn level(idle: u64, hold: u64) -> u8 {
     (100 - (100 * (idle - hold) / FADE_MS).min(100)) as u8
 }
 
+fn numbers(v: &str) -> Option<[u32; 3]> {
+    let mut it = v.split('.').map(|p| p.parse().ok());
+    let out = [it.next()??, it.next()??, it.next()??];
+    it.next().is_none().then_some(out)
+}
+
+/// Is version `a` ("0.10.0") newer than `b`?
+pub fn newer(a: &str, b: &str) -> bool {
+    matches!((numbers(a), numbers(b)), (Some(a), Some(b)) if a > b)
+}
+
+/// "0.2.0 <sha256>" -> (version, lower-case hash)
+pub fn parse_release(text: &str) -> Option<(String, String)> {
+    let mut it = text.split_whitespace();
+    let (v, h) = (it.next()?, it.next()?);
+    let ok = numbers(v).is_some() && h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit());
+    ok.then(|| (v.into(), h.to_ascii_lowercase()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +126,17 @@ mod tests {
             assert_eq!(ink(color(l)), 0x00FF_FFFF, "{l}");
         }
         assert_eq!(ink(0x0000_FFFF), 0); // yellow
+    }
+
+    #[test]
+    fn versions() {
+        assert!(newer("0.10.0", "0.9.9"));
+        assert!(!newer("0.2.0", "0.2.0"));
+        assert!(!newer("0.1.9", "0.2.0"));
+        assert!(!newer("garbage", "0.2.0"));
+        let h = "AB".repeat(32);
+        assert_eq!(parse_release(&format!("0.3.0 {h}\r\n")), Some(("0.3.0".into(), h.to_lowercase())));
+        assert_eq!(parse_release("<html> not found"), None);
     }
 
     #[test]

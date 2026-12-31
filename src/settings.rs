@@ -1,6 +1,7 @@
 //! Settings kept in HKCU\Software\LangCaret and the window that edits them.
 use crate::i18n::{t, Strings};
 use crate::logic::{self, Rect};
+use crate::update;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -12,6 +13,8 @@ use windows::Win32::UI::Controls::Dialogs::*;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub struct Slider {
@@ -68,6 +71,13 @@ const ID_TRACK: i32 = 100;
 const ID_TEXT: i32 = 200;
 const ID_RESET: i32 = 300;
 const ID_COLOR: i32 = 400;
+const ID_FEEDBACK: i32 = 301;
+const ID_UPDATE: i32 = 302;
+const FEEDBACK_URL: PCWSTR = w!("https://github.com/PsyMoss/lang-caret/issues/new/choose");
+
+/// What the update thread has found: Ok(None) = already the latest.
+type Found = Result<Option<update::Release>, String>;
+static FOUND: Mutex<Option<Found>> = Mutex::new(None);
 const PER_ROW: i32 = 6;
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static SAMPLE: AtomicIsize = AtomicIsize::new(0);
@@ -163,7 +173,7 @@ pub unsafe fn open(inst: HINSTANCE) {
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
     // Not topmost: the label is, and must stay above this window for the preview.
     let ex = if t().rtl { WS_EX_LAYOUTRTL } else { Default::default() };
-    let mut r = RECT { left: 0, top: 0, right: px(360), bottom: px(bottom + 76) };
+    let mut r = RECT { left: 0, top: 0, right: px(360), bottom: px(bottom + 112) };
     let _ = AdjustWindowRectEx(&mut r, style, false, ex);
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = ((GetSystemMetrics(SM_CXSCREEN) - ww) / 2, (GetSystemMetrics(SM_CYSCREEN) - wh) / 2);
@@ -203,6 +213,9 @@ pub unsafe fn open(inst: HINSTANCE) {
     *lock(&LANGS) = langs;
     let sample = child(w!("STATIC"), &crate::wide(t().sample), 0, [20, bottom + 8, 200, 20], -1);
     child(w!("BUTTON"), &crate::wide(t().reset), tab, [226, bottom + 20, 114, 30], ID_RESET);
+    child(w!("BUTTON"), &crate::wide(t().feedback), tab, [20, bottom + 68, 90, 30], ID_FEEDBACK);
+    child(w!("BUTTON"), &crate::wide(t().update), tab, [118, bottom + 68, 160, 30], ID_UPDATE);
+    child(w!("STATIC"), &crate::wide(&format!("v{}", update::CURRENT)), 0, [290, bottom + 74, 60, 20], -1);
     SAMPLE.store(sample.0 as isize, Relaxed);
     let _ = ShowWindow(win, SW_SHOW);
     let _ = SetForegroundWindow(win);
@@ -247,6 +260,49 @@ unsafe fn reset(win: HWND) {
     sync(win);
 }
 
+/// Run `job` off the interface thread; the answer comes back through `on_found`.
+unsafe fn in_background(job: impl FnOnce() -> Found + Send + 'static) {
+    set_update_button(false);
+    std::thread::spawn(move || {
+        let found = job();
+        *lock(&FOUND) = Some(found);
+        crate::post(crate::WM_FOUND);
+    });
+}
+
+unsafe fn set_update_button(ready: bool) {
+    if let Ok(b) = GetDlgItem(Some(window()), ID_UPDATE) {
+        let _ = SetWindowTextW(b, PCWSTR(crate::wide(if ready { t().update } else { t().wait }).as_ptr()));
+        let _ = EnableWindow(b, ready);
+    }
+}
+
+pub unsafe fn on_found() {
+    let Some(found) = lock(&FOUND).take() else { return };
+    set_update_button(true);
+    let owner = Some(window()).filter(|w| !w.is_invalid());
+    let show = |text: &str, style| MessageBoxW(owner, PCWSTR(crate::wide(text).as_ptr()), crate::APP, style);
+    match found {
+        Ok(None) => {
+            show(t().latest, MB_ICONINFORMATION);
+        }
+        Err(e) => {
+            show(&format!("{}{e}", t().failed), MB_ICONWARNING);
+        }
+        Ok(Some(r)) => {
+            if show(&t().available.replace("{}", &r.version), MB_YESNO | MB_ICONQUESTION) == IDYES {
+                in_background(move || {
+                    update::install(&r)?;
+                    crate::post(WM_CLOSE); // the new version is starting
+                    // This thread ends together with the program; no message is needed.
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                    Ok(None)
+                });
+            }
+        }
+    }
+}
+
 unsafe extern "system" fn wndproc(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_HSCROLL => {
@@ -266,6 +322,10 @@ unsafe extern "system" fn wndproc(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             match lang {
                 Some(l) => choose_color(win, l),
                 None if id == ID_RESET => reset(win),
+                None if id == ID_FEEDBACK => {
+                    ShellExecuteW(Some(win), w!("open"), FEEDBACK_URL, None, None, SW_SHOWNORMAL);
+                }
+                None if id == ID_UPDATE => in_background(update::check),
                 None => return LRESULT(0),
             }
             let _ = InvalidateRect(Some(win), None, true);

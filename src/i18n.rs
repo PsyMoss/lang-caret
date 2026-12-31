@@ -19,6 +19,13 @@ pub struct Strings {
     pub colors: &'static str,
     pub reset: &'static str,
     pub sample: &'static str,
+    pub feedback: &'static str,
+    pub update: &'static str,
+    pub wait: &'static str,
+    pub latest: &'static str,
+    /// `{}` is the new version.
+    pub available: &'static str,
+    pub failed: &'static str,
 }
 
 static EN: Strings = Strings {
@@ -27,6 +34,8 @@ static EN: Strings = Strings {
     pause: "Pause", autostart: "Start with Windows", exit: "Exit",
     opacity: "Opacity", size: "Size", fade: "Fade out", never: "never", after: "after {} s without typing",
     colors: "Colors: click a language to change", reset: "Reset all", sample: "This is how the label looks",
+    feedback: "Feedback", update: "Check for updates", wait: "Please wait...",
+    latest: "You have the latest version.", available: "Version {} is available. Update now?", failed: "The update did not work: ",
 };
 static RU: Strings = Strings {
     rtl: false, decimal: ',',
@@ -34,6 +43,8 @@ static RU: Strings = Strings {
     pause: "Пауза", autostart: "Запускать вместе с Windows", exit: "Выход",
     opacity: "Непрозрачность", size: "Размер", fade: "Затухание", never: "не гаснет", after: "через {} с без набора",
     colors: "Цвета: нажми на язык, чтобы изменить", reset: "Сбросить всё", sample: "Так выглядит метка",
+    feedback: "Отзыв", update: "Проверить обновления", wait: "Подождите...",
+    latest: "У вас последняя версия.", available: "Доступна версия {}. Обновить?", failed: "Обновить не удалось: ",
 };
 static UK: Strings = Strings {
     rtl: false, decimal: ',',
@@ -41,6 +52,8 @@ static UK: Strings = Strings {
     pause: "Пауза", autostart: "Запускати разом із Windows", exit: "Вихід",
     opacity: "Непрозорість", size: "Розмір", fade: "Згасання", never: "не гасне", after: "через {} с без набору",
     colors: "Кольори: натисніть на мову, щоб змінити", reset: "Скинути все", sample: "Так виглядає мітка",
+    feedback: "Відгук", update: "Перевірити оновлення", wait: "Зачекайте...",
+    latest: "У вас остання версія.", available: "Доступна версія {}. Оновити?", failed: "Оновити не вдалося: ",
 };
 static HE: Strings = Strings {
     rtl: true, decimal: '.',
@@ -48,6 +61,8 @@ static HE: Strings = Strings {
     pause: "השהיה", autostart: "הפעלה עם Windows", exit: "יציאה",
     opacity: "אטימות", size: "גודל", fade: "דעיכה", never: "אף פעם", after: "אחרי {} שניות ללא הקלדה",
     colors: "צבעים: לחצו על שפה כדי לשנות", reset: "איפוס הכול", sample: "כך נראית התווית",
+    feedback: "משוב", update: "בדיקת עדכונים", wait: "נא להמתין...",
+    latest: "מותקנת הגרסה האחרונה.", available: "גרסה {} זמינה. לעדכן עכשיו?", failed: "העדכון נכשל: ",
 };
 
 fn pick(iso: &str) -> &'static Strings {

@@ -1,5 +1,6 @@
 //! Shows the current keyboard language (EN / RU / HE / UA ...) right under the text caret.
 //!   lang-caret                run (icon near the clock)
+//!   lang-caret --update       update to the latest release without questions
 //!   lang-caret --probe 10     print for 10 s what is detected, show nothing
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
@@ -7,6 +8,7 @@ mod caret;
 mod i18n;
 mod logic;
 mod settings;
+mod update;
 
 use logic::Rect;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
@@ -28,6 +30,7 @@ const AT_MOUSE: Duration = Duration::from_millis(1500);
 const WM_UPDATE: u32 = WM_APP + 1;
 const WM_TRAY: u32 = WM_APP + 2;
 const WM_SETTINGS: u32 = WM_APP + 3;
+const WM_FOUND: u32 = WM_APP + 4;
 const CMD_PAUSE: usize = 1;
 const CMD_AUTOSTART: usize = 2;
 const CMD_EXIT: usize = 3;
@@ -46,9 +49,13 @@ fn wide(s: &str) -> Vec<u16> {
 
 /// Ask the label window to draw itself again.
 fn refresh() {
+    post(WM_UPDATE);
+}
+
+fn post(msg: u32) {
     // SAFETY: posting to our own window; a dead handle just returns an error.
     unsafe {
-        let _ = PostMessageW(Some(HWND(HWND_LABEL.load(Relaxed) as _)), WM_UPDATE, WPARAM(0), LPARAM(0));
+        let _ = PostMessageW(Some(HWND(HWND_LABEL.load(Relaxed) as _)), msg, WPARAM(0), LPARAM(0));
     }
 }
 
@@ -239,6 +246,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     match msg {
         WM_UPDATE => update(hwnd),
         WM_SETTINGS => open_settings(),
+        WM_FOUND => settings::on_found(),
         WM_PAINT => paint(hwnd),
         WM_ERASEBKGND => return LRESULT(1),
         WM_TRAY if matches!(lp.0 as u32, WM_RBUTTONUP | WM_LBUTTONUP) => menu(hwnd),
@@ -262,10 +270,23 @@ fn main() -> windows::core::Result<()> {
             probe(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10));
             return Ok(());
         }
+        if args.get(1).is_some_and(|a| a == "--update") {
+            match update::check().and_then(|r| r.map(|r| update::install(&r).map(|_| r.version)).transpose()) {
+                Ok(Some(v)) => println!("updated {} -> {v}", update::CURRENT),
+                Ok(None) => println!("{} is the latest version", update::CURRENT),
+                Err(e) => println!("update failed: {e}"),
+            }
+            return Ok(());
+        }
+        let updated = args.get(1).is_some_and(|a| a == "--updated");
+        if updated {
+            // The previous version is closing: until it is gone, its file cannot be removed.
+            update::clean();
+        }
         let _one = CreateMutexW(None, true, w!("Local\\LangCaret"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             // Started again: open the settings of the running copy.
-            if let Ok(h) = FindWindowW(APP, APP) {
+            if let (false, Ok(h)) = (updated, FindWindowW(APP, APP)) {
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
                 let _ = PostMessageW(Some(h), WM_SETTINGS, WPARAM(0), LPARAM(0));
             }

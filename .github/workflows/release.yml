@@ -1,0 +1,26 @@
+# A tag like v0.2.0 builds the program and publishes it as a release.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches Cargo.toml
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir out && cp target/release/lang-caret.exe out/ && cd out
+          # The "Check for updates" button reads this file: version and SHA-256 of the program.
+          echo "${GITHUB_REF_NAME#v} $(sha256sum lang-caret.exe | cut -d' ' -f1)" > version.txt
+          cat version.txt
+          gh release create "$GITHUB_REF_NAME" lang-caret.exe version.txt --generate-notes --title "$GITHUB_REF_NAME"
