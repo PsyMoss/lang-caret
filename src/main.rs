@@ -1,5 +1,7 @@
 //! Shows the current keyboard language (EN / RU / HE / UA ...) right under the text caret.
 //!   lang-caret                run (icon near the clock)
+//!   lang-caret --settings    the same, with the settings open
+//!   lang-caret --install     install for the current user without questions; --uninstall [--quiet] removes it
 //!   lang-caret --update       update to the latest release without questions
 //!   lang-caret --probe 10     print for 10 s what is detected, show nothing
 #![windows_subsystem = "windows"]
@@ -7,6 +9,7 @@
 mod caret;
 mod dark;
 mod i18n;
+mod install;
 mod logic;
 mod settings;
 mod update;
@@ -300,10 +303,21 @@ fn main() -> windows::core::Result<()> {
             }
             return Ok(());
         }
+        if args.get(1).is_some_and(|a| a == "--install") {
+            install::report(install::install());
+            return Ok(());
+        }
+        if args.get(1).is_some_and(|a| a == "--uninstall") {
+            install::report(install::uninstall(args.get(2).is_some_and(|a| a == "--quiet")));
+            return Ok(());
+        }
         let updated = args.get(1).is_some_and(|a| a == "--updated");
         if updated {
             // The previous version is closing: until it is gone, its file cannot be removed.
             update::clean();
+            install::refresh_version();
+        } else if install::offer() {
+            return Ok(());
         }
         let _one = CreateMutexW(None, true, w!("Local\\LangCaret"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -327,6 +341,9 @@ fn main() -> windows::core::Result<()> {
         HWND_LABEL.store(hwnd.0 as isize, Relaxed);
         tray(hwnd, NIM_ADD);
         std::thread::spawn(worker);
+        if args.get(1).is_some_and(|a| a == "--settings") {
+            post(WM_SETTINGS);
+        }
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             let s = settings::window();
