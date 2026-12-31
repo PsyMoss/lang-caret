@@ -1,0 +1,120 @@
+//! Pure logic: what to write on the label and where to put it.
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Rect {
+    pub l: i32,
+    pub t: i32,
+    pub r: i32,
+    pub b: i32,
+}
+
+/// Label for an ISO 639 language code: "ru" -> "RU". Ukrainian is shown as UA, as people expect.
+pub fn label(iso: &str) -> String {
+    match iso.to_ascii_lowercase().as_str() {
+        "uk" => "UA".into(),
+        "iw" => "HE".into(),
+        "" => "??".into(),
+        other => other.chars().take(3).collect::<String>().to_uppercase(),
+    }
+}
+
+/// Built-in background colour, 0x00BBGGRR. Other languages get a stable colour from a small palette.
+pub fn color(label: &str) -> u32 {
+    match label {
+        "EN" => 0x00B4_5A1E,
+        "RU" => 0x0028_28C8,
+        "HE" => 0x0046_8214,
+        "UA" => 0x0000_78B4,
+        _ => {
+            const PALETTE: [u32; 6] = [0x0096_3C82, 0x0082_7800, 0x0000_5AA0, 0x0078_2850, 0x0032_6E3C, 0x005A_3CB4];
+            PALETTE[label.bytes().fold(0usize, |a, b| a * 7 + b as usize) % PALETTE.len()]
+        }
+    }
+}
+
+/// Text colour readable on the background: white, or black on light colours.
+pub fn ink(bg: u32) -> u32 {
+    let (r, g, b) = (bg & 0xFF, bg >> 8 & 0xFF, bg >> 16 & 0xFF);
+    if r * 299 + g * 587 + b * 114 > 150_000 { 0 } else { 0x00FF_FFFF }
+}
+
+/// Under the caret; above it when there is no room below. Always inside the work area.
+pub fn place(caret: Rect, w: i32, h: i32, gap: i32, work: Rect) -> (i32, i32) {
+    let below = caret.b + gap;
+    let y = if below + h <= work.b { below } else { caret.t - gap - h };
+    let clamp = |v: i32, lo: i32, hi: i32| v.min(hi).max(lo);
+    (clamp(caret.l, work.l, work.r - w), clamp(y, work.t, work.b - h))
+}
+
+/// Apps report garbage carets (zero height, or the whole text field): treat those as "no caret".
+pub fn plausible(c: Rect) -> bool {
+    let (w, h) = (c.r - c.l, c.b - c.t);
+    (4..=300).contains(&h) && (0..=300).contains(&w)
+}
+
+/// Fading takes this long, in ms.
+const FADE_MS: u64 = 400;
+
+/// How visible the label is, 0..=100, `idle` ms after the last typing or language switch. `hold` 0 = always.
+pub fn level(idle: u64, hold: u64) -> u8 {
+    if hold == 0 || idle <= hold {
+        return 100;
+    }
+    (100 - (100 * (idle - hold) / FADE_MS).min(100)) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const WORK: Rect = Rect { l: 0, t: 0, r: 1920, b: 1040 };
+
+    #[test]
+    fn labels() {
+        assert_eq!(label("en"), "EN");
+        assert_eq!(label("ru"), "RU");
+        assert_eq!(label("he"), "HE");
+        assert_eq!(label("uk"), "UA");
+        assert_eq!(label(""), "??");
+    }
+
+    #[test]
+    fn below_then_above_then_clamped() {
+        let c = Rect { l: 100, t: 200, r: 101, b: 220 };
+        assert_eq!(place(c, 26, 16, 3, WORK), (100, 223));
+        let low = Rect { l: 100, t: 1010, r: 101, b: 1030 };
+        assert_eq!(place(low, 26, 16, 3, WORK), (100, 991));
+        let right = Rect { l: 1915, t: 200, r: 1916, b: 220 };
+        assert_eq!(place(right, 26, 16, 3, WORK).0, 1894);
+    }
+
+    #[test]
+    fn second_monitor_on_the_left() {
+        let work = Rect { l: -1920, t: 0, r: 0, b: 1040 };
+        let c = Rect { l: -5, t: 10, r: -4, b: 30 };
+        assert_eq!(place(c, 26, 16, 3, work), (-26, 33));
+    }
+
+    #[test]
+    fn garbage_carets() {
+        assert!(!plausible(Rect::default()));
+        assert!(!plausible(Rect { l: 0, t: 0, r: 900, b: 20 }));
+        assert!(plausible(Rect { l: 5, t: 5, r: 6, b: 25 }));
+    }
+
+    #[test]
+    fn readable_text() {
+        for l in ["EN", "RU", "HE", "UA", "DE", "FR", "AR", "??"] {
+            assert_eq!(ink(color(l)), 0x00FF_FFFF, "{l}");
+        }
+        assert_eq!(ink(0x0000_FFFF), 0); // yellow
+    }
+
+    #[test]
+    fn fading() {
+        assert_eq!(level(999_999, 0), 100);
+        assert_eq!(level(2000, 2000), 100);
+        assert_eq!(level(2200, 2000), 50);
+        assert_eq!(level(2400, 2000), 0);
+        assert_eq!(level(u64::MAX / 200, 2000), 0);
+    }
+}

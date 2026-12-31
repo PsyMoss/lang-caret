@@ -1,0 +1,297 @@
+//! Shows the current keyboard language (EN / RU / HE / UA ...) right under the text caret.
+//!   lang-caret                run (icon near the clock)
+//!   lang-caret --probe 10     print for 10 s what is detected, show nothing
+#![windows_subsystem = "windows"]
+#![allow(unsafe_op_in_unsafe_fn)]
+mod caret;
+mod i18n;
+mod logic;
+mod settings;
+
+use logic::Rect;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::*;
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+const TICK: Duration = Duration::from_millis(33);
+/// No caret found: after a language switch the label shows at the mouse for this long.
+const AT_MOUSE: Duration = Duration::from_millis(1500);
+const WM_UPDATE: u32 = WM_APP + 1;
+const WM_TRAY: u32 = WM_APP + 2;
+const WM_SETTINGS: u32 = WM_APP + 3;
+const CMD_PAUSE: usize = 1;
+const CMD_AUTOSTART: usize = 2;
+const CMD_EXIT: usize = 3;
+const CMD_SETTINGS: usize = 4;
+const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
+const APP: PCWSTR = w!("LangCaret");
+
+/// What the window must show: caret, text, visibility 0..=100. None = hidden.
+static SHOW: Mutex<Option<(Rect, String, u8)>> = Mutex::new(None);
+static HWND_LABEL: AtomicIsize = AtomicIsize::new(0);
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
+/// Ask the label window to draw itself again.
+fn refresh() {
+    // SAFETY: posting to our own window; a dead handle just returns an error.
+    unsafe {
+        let _ = PostMessageW(Some(HWND(HWND_LABEL.load(Relaxed) as _)), WM_UPDATE, WPARAM(0), LPARAM(0));
+    }
+}
+
+fn worker() {
+    let mut finder = caret::Finder::new();
+    let mut last_label = String::new();
+    let mut switched: Option<Instant> = None;
+    let mut active = (Rect::default(), Instant::now());
+    loop {
+        std::thread::sleep(TICK);
+        let next = if PAUSED.load(Relaxed) { None } else { finder.look() }.and_then(|f| {
+            if f.label != last_label {
+                if !last_label.is_empty() {
+                    switched = Some(Instant::now());
+                }
+                last_label = f.label.clone();
+                active.1 = Instant::now();
+            }
+            if f.fullscreen {
+                return None;
+            }
+            match f.caret {
+                Some((r, _)) => {
+                    if r != active.0 {
+                        active = (r, Instant::now());
+                    }
+                    let hold = settings::FADE.get() as u64 * 500;
+                    let level = logic::level(active.1.elapsed().as_millis() as u64, hold);
+                    (level > 0).then_some((r, f.label, level))
+                }
+                None if switched.is_some_and(|t| t.elapsed() < AT_MOUSE) => mouse().map(|r| (r, f.label, 100)),
+                None => None,
+            }
+        });
+        let next = match settings::preview() {
+            Some((r, edited)) => Some((r, edited.unwrap_or_else(|| last_label.clone()), 100)),
+            None => next,
+        };
+        let mut cur = SHOW.lock().unwrap_or_else(|e| e.into_inner());
+        if *cur != next {
+            *cur = next;
+            drop(cur);
+            refresh();
+        }
+    }
+}
+
+fn mouse() -> Option<Rect> {
+    let mut p = POINT::default();
+    // SAFETY: out-pointer to a live local.
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    Some(Rect { l: p.x + 14, t: p.y, r: p.x + 15, b: p.y + 20 })
+}
+
+fn probe(seconds: u64) {
+    let mut finder = caret::Finder::new();
+    let (t0, mut last, mut slowest) = (Instant::now(), String::new(), Duration::ZERO);
+    while t0.elapsed().as_secs() < seconds {
+        let t = Instant::now();
+        let s = match finder.look() {
+            None => "no foreground window".into(),
+            Some(f) => format!("{} caret={:?} fullscreen={}", f.label, f.caret, f.fullscreen),
+        };
+        slowest = slowest.max(t.elapsed());
+        if s != last {
+            println!("{:6.2}s {s}", t0.elapsed().as_secs_f32());
+            last = s;
+        }
+        std::thread::sleep(TICK);
+    }
+    println!("slowest look: {slowest:?}");
+}
+
+unsafe fn update(hwnd: HWND) {
+    let Some((caret, text, level)) = SHOW.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        return;
+    };
+    let mon = MonitorFromPoint(POINT { x: caret.l, y: caret.t }, MONITOR_DEFAULTTONEAREST);
+    let (mut dx, mut dy) = (96, 96);
+    let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+        return;
+    }
+    let px = |v: i32| v * dy as i32 * settings::SIZE.get() as i32 / 9600;
+    let alpha = 255 * settings::OPACITY.get() * level as u32 / 10_000;
+    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha as u8, LWA_ALPHA);
+    let (w, h) = (px(8 + 9 * text.chars().count() as i32), px(17));
+    let wk = mi.rcWork;
+    let (x, y) = logic::place(caret, w, h, 8 * dy as i32 / 96, Rect { l: wk.left, t: wk.top, r: wk.right, b: wk.bottom });
+    let _ = SetWindowRgn(hwnd, Some(CreateRoundRectRgn(0, 0, w + 1, h + 1, px(6), px(6))), false);
+    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    let _ = InvalidateRect(Some(hwnd), None, false);
+}
+
+unsafe fn paint(hwnd: HWND) {
+    let mut ps = PAINTSTRUCT::default();
+    let dc = BeginPaint(hwnd, &mut ps);
+    let text = SHOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.1.clone()).unwrap_or_default();
+    let mut rc = RECT::default();
+    let _ = GetClientRect(hwnd, &mut rc);
+    draw_label(dc, rc, &text, rc.bottom * 13 / 17);
+    let _ = EndPaint(hwnd, &ps);
+}
+
+unsafe fn draw_label(dc: HDC, mut rc: RECT, text: &str, font_px: i32) {
+    let bg = settings::color(text);
+    let brush = CreateSolidBrush(COLORREF(bg));
+    FillRect(dc, &rc, brush);
+    let _ = DeleteObject(brush.into());
+    let font = CreateFontW(
+        -font_px, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"),
+    );
+    let old = SelectObject(dc, font.into());
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, COLORREF(logic::ink(bg)));
+    let mut t: Vec<u16> = text.encode_utf16().collect();
+    if !t.is_empty() {
+        // An empty Vec has a dangling pointer, and DrawTextW reads it even for length 0.
+        DrawTextW(dc, &mut t, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    SelectObject(dc, old);
+    let _ = DeleteObject(font.into());
+}
+
+unsafe fn autostart_on() -> bool {
+    RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, APP, RRF_RT_REG_SZ, None, None, None).is_ok()
+}
+
+unsafe fn toggle_autostart() {
+    if autostart_on() {
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP);
+    } else if let Ok(exe) = std::env::current_exe() {
+        let v = wide(&format!("\"{}\"", exe.display()));
+        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP, REG_SZ.0, Some(v.as_ptr() as _), (v.len() * 2) as u32);
+    }
+}
+
+unsafe fn open_settings() {
+    if let Ok(m) = GetModuleHandleW(None) {
+        settings::open(m.into());
+    }
+}
+
+unsafe fn menu(hwnd: HWND) {
+    let Ok(m) = CreatePopupMenu() else { return };
+    let s = i18n::t();
+    let check = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
+    let _ = AppendMenuW(m, MF_STRING, CMD_SETTINGS, PCWSTR(wide(s.settings).as_ptr()));
+    let _ = AppendMenuW(m, MF_STRING | check(PAUSED.load(Relaxed)), CMD_PAUSE, PCWSTR(wide(s.pause).as_ptr()));
+    let _ = AppendMenuW(m, MF_STRING | check(autostart_on()), CMD_AUTOSTART, PCWSTR(wide(s.autostart).as_ptr()));
+    let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
+    let _ = AppendMenuW(m, MF_STRING, CMD_EXIT, PCWSTR(wide(s.exit).as_ptr()));
+    let mut p = POINT::default();
+    let _ = GetCursorPos(&mut p);
+    let _ = SetForegroundWindow(hwnd);
+    let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, None, hwnd, None);
+    let _ = DestroyMenu(m);
+    match cmd.0 as usize {
+        CMD_PAUSE => {
+            PAUSED.fetch_xor(true, Relaxed);
+        }
+        CMD_SETTINGS => open_settings(),
+        CMD_AUTOSTART => toggle_autostart(),
+        CMD_EXIT => {
+            let _ = DestroyWindow(hwnd);
+        }
+        _ => {}
+    }
+}
+
+unsafe fn tray(hwnd: HWND, msg: NOTIFY_ICON_MESSAGE) {
+    let mut n = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() };
+    n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    n.uCallbackMessage = WM_TRAY;
+    n.hIcon = LoadIconW(None, IDI_INFORMATION).unwrap_or_default();
+    for (d, s) in n.szTip.iter_mut().zip(wide(i18n::t().tip).into_iter().take(127)) {
+        *d = s;
+    }
+    let _ = Shell_NotifyIconW(msg, &n);
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    static TASKBAR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let taskbar = *TASKBAR.get_or_init(|| RegisterWindowMessageW(w!("TaskbarCreated")));
+    match msg {
+        WM_UPDATE => update(hwnd),
+        WM_SETTINGS => open_settings(),
+        WM_PAINT => paint(hwnd),
+        WM_ERASEBKGND => return LRESULT(1),
+        WM_TRAY if matches!(lp.0 as u32, WM_RBUTTONUP | WM_LBUTTONUP) => menu(hwnd),
+        WM_DESTROY => {
+            tray(hwnd, NIM_DELETE);
+            PostQuitMessage(0);
+        }
+        // Explorer restarted: its tray is new and empty.
+        m if m == taskbar => tray(hwnd, NIM_ADD),
+        _ => return DefWindowProcW(hwnd, msg, wp, lp),
+    }
+    LRESULT(0)
+}
+
+fn main() -> windows::core::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    // SAFETY: standard window setup on the main thread.
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if args.get(1).is_some_and(|a| a == "--probe") {
+            probe(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10));
+            return Ok(());
+        }
+        let _one = CreateMutexW(None, true, w!("Local\\LangCaret"))?;
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            // Started again: open the settings of the running copy.
+            if let Ok(h) = FindWindowW(APP, APP) {
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+                let _ = PostMessageW(Some(h), WM_SETTINGS, WPARAM(0), LPARAM(0));
+            }
+            return Ok(());
+        }
+        settings::load();
+        let inst: HINSTANCE = GetModuleHandleW(None)?.into();
+        let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst, lpszClassName: APP, ..Default::default() };
+        RegisterClassW(&wc);
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            APP, APP, WS_POPUP, 0, 0, 10, 10, None, None, Some(inst), None,
+        )?;
+        SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA)?;
+        HWND_LABEL.store(hwnd.0 as isize, Relaxed);
+        tray(hwnd, NIM_ADD);
+        std::thread::spawn(worker);
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            let s = settings::window();
+            if !s.is_invalid() && IsDialogMessageW(s, &m).as_bool() {
+                continue; // Tab and arrow keys in the settings window
+            }
+            let _ = TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+    Ok(())
+}

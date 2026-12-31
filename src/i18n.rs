@@ -1,0 +1,66 @@
+//! Interface texts. To add a language: one more `Strings` and one line in `pick`.
+use std::sync::OnceLock;
+
+pub struct Strings {
+    pub rtl: bool,
+    pub decimal: char,
+    pub tip: &'static str,
+    pub title: &'static str,
+    pub settings: &'static str,
+    pub pause: &'static str,
+    pub autostart: &'static str,
+    pub exit: &'static str,
+    pub opacity: &'static str,
+    pub size: &'static str,
+    pub fade: &'static str,
+    pub never: &'static str,
+    /// `{}` is the number of seconds.
+    pub after: &'static str,
+    pub colors: &'static str,
+    pub reset: &'static str,
+    pub sample: &'static str,
+}
+
+static EN: Strings = Strings {
+    rtl: false, decimal: '.',
+    tip: "LangCaret - keyboard language at the caret", title: "LangCaret - settings", settings: "Settings...",
+    pause: "Pause", autostart: "Start with Windows", exit: "Exit",
+    opacity: "Opacity", size: "Size", fade: "Fade out", never: "never", after: "after {} s without typing",
+    colors: "Colors: click a language to change", reset: "Reset all", sample: "This is how the label looks",
+};
+static RU: Strings = Strings {
+    rtl: false, decimal: ',',
+    tip: "LangCaret - язык у курсора", title: "LangCaret - настройки", settings: "Настройки...",
+    pause: "Пауза", autostart: "Запускать вместе с Windows", exit: "Выход",
+    opacity: "Непрозрачность", size: "Размер", fade: "Затухание", never: "не гаснет", after: "через {} с без набора",
+    colors: "Цвета: нажми на язык, чтобы изменить", reset: "Сбросить всё", sample: "Так выглядит метка",
+};
+static UK: Strings = Strings {
+    rtl: false, decimal: ',',
+    tip: "LangCaret - мова біля курсора", title: "LangCaret - налаштування", settings: "Налаштування...",
+    pause: "Пауза", autostart: "Запускати разом із Windows", exit: "Вихід",
+    opacity: "Непрозорість", size: "Розмір", fade: "Згасання", never: "не гасне", after: "через {} с без набору",
+    colors: "Кольори: натисніть на мову, щоб змінити", reset: "Скинути все", sample: "Так виглядає мітка",
+};
+static HE: Strings = Strings {
+    rtl: true, decimal: '.',
+    tip: "LangCaret - שפת המקלדת ליד הסמן", title: "LangCaret - הגדרות", settings: "הגדרות...",
+    pause: "השהיה", autostart: "הפעלה עם Windows", exit: "יציאה",
+    opacity: "אטימות", size: "גודל", fade: "דעיכה", never: "אף פעם", after: "אחרי {} שניות ללא הקלדה",
+    colors: "צבעים: לחצו על שפה כדי לשנות", reset: "איפוס הכול", sample: "כך נראית התווית",
+};
+
+fn pick(iso: &str) -> &'static Strings {
+    match iso {
+        "ru" => &RU,
+        "uk" => &UK,
+        "he" => &HE,
+        _ => &EN,
+    }
+}
+
+/// English, unless LANG_CARET_UI=ru|uk|he asks for a translation.
+pub fn t() -> &'static Strings {
+    static CHOSEN: OnceLock<&'static Strings> = OnceLock::new();
+    CHOSEN.get_or_init(|| pick(&std::env::var("LANG_CARET_UI").unwrap_or_default()))
+}
