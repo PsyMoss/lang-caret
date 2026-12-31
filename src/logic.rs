@@ -38,6 +38,19 @@ pub fn ink(bg: u32) -> u32 {
     if r * 299 + g * 587 + b * 114 > 150_000 { 0 } else { 0x00FF_FFFF }
 }
 
+pub fn right_to_left(label: &str) -> bool {
+    matches!(label, "HE" | "AR" | "FA" | "UR")
+}
+
+/// The caret of a text field with nothing in it: where the first letter will appear.
+pub fn empty_field(f: Rect, rtl: bool) -> Option<Rect> {
+    if f.r - f.l < 8 || f.b - f.t < 8 {
+        return None;
+    }
+    let x = if rtl { f.r - 1 } else { f.l };
+    Some(Rect { l: x, t: f.t, r: x + 1, b: f.b.min(f.t + 40) })
+}
+
 /// Under the caret; above it when there is no room below. Always inside the work area.
 pub fn place(caret: Rect, w: i32, h: i32, gap: i32, work: Rect) -> (i32, i32) {
     let below = caret.b + gap;
@@ -105,6 +118,15 @@ mod tests {
         assert_eq!(label("he"), "HE");
         assert_eq!(label("uk"), "UA");
         assert_eq!(label(""), "??");
+    }
+
+    #[test]
+    fn empty_fields() {
+        let f = Rect { l: 519, t: 993, r: 1130, b: 1021 };
+        assert_eq!(empty_field(f, false), Some(Rect { l: 519, t: 993, r: 520, b: 1021 }));
+        assert_eq!(empty_field(f, right_to_left("HE")), Some(Rect { l: 1129, t: 993, r: 1130, b: 1021 }));
+        assert_eq!(empty_field(Rect { b: 1500, ..f }, false).map(|r| r.b), Some(1033));
+        assert_eq!(empty_field(Rect::default(), false), None);
     }
 
     #[test]

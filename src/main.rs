@@ -290,7 +290,6 @@ fn main() -> windows::core::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     // SAFETY: standard window setup on the main thread.
     unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if args.get(1).is_some_and(|a| a == "--probe") {
             probe(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10));
             return Ok(());

@@ -5,11 +5,12 @@ the blinking text cursor and moves with it, so you notice the wrong layout befor
 
 ![The label under the text cursor in three languages](docs/label.png)
 
-For Windows 10 and 11. One small program written in Rust.
+For 64-bit Windows 10 (version 1607 or newer) and Windows 11. One small program written in Rust, nothing else to
+install.
 
 **[Download lang-caret.exe](https://github.com/PsyMoss/lang-caret/releases/latest/download/lang-caret.exe)**, run it
 and press *Install*. The file is not signed, so Windows may warn you the first time: *More info*, then
-*Run anyway*.
+*Run anyway*. If *Smart App Control* is on in Windows 11, it blocks programs without a signature altogether.
 
 - **Installed** for you only, no administrator rights: shortcuts on the desktop and in the Start menu, start with
   Windows. Remove it like any other program: Windows *Settings* > *Apps* > *Installed apps* > LangCaret.
