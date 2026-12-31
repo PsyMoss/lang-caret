@@ -7,7 +7,9 @@ use std::time::Duration;
 use windows::core::{w, Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
+use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -15,6 +17,8 @@ const UNINSTALL_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Uni
 const SETTINGS_KEY: PCWSTR = w!(r"Software\LangCaret");
 /// Path of a copy whose user chose to run it without installing.
 const PORTABLE: PCWSTR = w!("Portable");
+/// Resource 1 of this program, see assets/app.rc.
+const OWN_ICON: PCWSTR = PCWSTR(1 as _);
 const PAGE: &str = "https://github.com/PsyMoss/lang-caret";
 
 type Res<T> = Result<T, String>;
@@ -65,11 +69,40 @@ fn number(name: PCWSTR, v: u32) -> Res<()> {
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, UNINSTALL_KEY, name, REG_DWORD.0, Some(&v as *const u32 as _), 4) }.ok().map_err(text)
 }
 
-fn message(body: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
-    let rtl = if t().rtl { MB_RIGHT | MB_RTLREADING } else { MESSAGEBOX_STYLE(0) };
-    let body = wide(body);
-    // SAFETY: both strings are zero-terminated and outlive the call.
-    unsafe { MessageBoxW(None, PCWSTR(body.as_ptr()), APP, style | rtl | MB_SETFOREGROUND) }
+/// A task dialog, not MessageBox: Windows takes a program that shows a MessageBox and soon exits for one that has failed,
+/// and opens its Program Compatibility Assistant.
+fn ask(main: &str, body: &str, icon: PCWSTR, buttons: &[(MESSAGEBOX_RESULT, &str)]) -> MESSAGEBOX_RESULT {
+    let (main, body) = (wide(main), wide(body));
+    let texts: Vec<_> = buttons.iter().map(|b| (b.0 .0, wide(b.1))).collect();
+    let list: Vec<_> = texts.iter().map(|b| TASKDIALOG_BUTTON { nButtonID: b.0, pszButtonText: PCWSTR(b.1.as_ptr()) }).collect();
+    let mut flags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+    if list.len() > 1 {
+        flags |= TDF_USE_COMMAND_LINKS;
+    }
+    if t().rtl {
+        flags |= TDF_RTL_LAYOUT;
+    }
+    let config = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        // SAFETY: a query about this very program.
+        hInstance: unsafe { GetModuleHandleW(None) }.unwrap_or_default().into(),
+        dwFlags: flags,
+        pszWindowTitle: APP,
+        Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: icon },
+        pszMainInstruction: PCWSTR(main.as_ptr()),
+        pszContent: PCWSTR(body.as_ptr()),
+        cButtons: list.len() as u32,
+        pButtons: list.as_ptr(),
+        ..Default::default()
+    };
+    let mut pressed = 0;
+    // SAFETY: the structure and everything it points to outlive the call.
+    let shown = unsafe { TaskDialogIndirect(&config, Some(&mut pressed), None, None) };
+    MESSAGEBOX_RESULT(if shown.is_ok() { pressed } else { IDCANCEL.0 })
+}
+
+fn tell(main: &str, body: &str, icon: PCWSTR) {
+    ask(main, body, icon, &[(IDOK, "OK")]);
 }
 
 /// Started from somewhere else: offer to install. True = this process has nothing more to do.
@@ -79,7 +112,7 @@ pub fn offer() -> bool {
     if installed() || read(SETTINGS_KEY, PORTABLE).is_some_and(|p| p == here) {
         return false;
     }
-    match message(t().offer, MB_YESNOCANCEL | MB_ICONQUESTION) {
+    match ask(t().offer, "", OWN_ICON, &[(IDYES, t().offer_yes), (IDNO, t().offer_no)]) {
         IDYES => {
             report(install());
             true
@@ -94,7 +127,7 @@ pub fn offer() -> bool {
 
 pub fn report(r: Res<()>) {
     if let Err(e) = r {
-        message(&format!("{}{e}", t().install_failed), MB_OK | MB_ICONERROR);
+        tell("LangCaret", &format!("{}{e}", t().install_failed), TD_ERROR_ICON);
     }
 }
 
@@ -196,7 +229,7 @@ fn shortcut(file: &Path, exe: &Path) -> windows::core::Result<()> {
 
 /// Remove everything `install` has made, and the settings.
 pub fn uninstall(quiet: bool) -> Res<()> {
-    if !quiet && message(t().remove, MB_YESNO | MB_ICONQUESTION) != IDYES {
+    if !quiet && ask(t().remove, "", OWN_ICON, &[(IDYES, t().remove_yes), (IDCANCEL, t().cancel)]) != IDYES {
         return Ok(());
     }
     close_running();
@@ -223,7 +256,7 @@ pub fn uninstall(quiet: bool) -> Res<()> {
         let _ = std::fs::remove_dir(dir);
     }
     if !quiet {
-        message(t().removed, MB_OK | MB_ICONINFORMATION);
+        tell(t().removed, "", TD_INFORMATION_ICON);
     }
     Ok(())
 }

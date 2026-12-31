@@ -8,12 +8,12 @@ the blinking text cursor and moves with it, so you notice the wrong layout befor
 For Windows 10 and 11. One small program written in Rust.
 
 **[Download lang-caret.exe](https://github.com/PsyMoss/lang-caret/releases/latest/download/lang-caret.exe)**, run it
-and answer *Yes* to install. The file is not signed, so Windows may warn you the first time: *More info*, then
+and press *Install*. The file is not signed, so Windows may warn you the first time: *More info*, then
 *Run anyway*.
 
 - **Installed** for you only, no administrator rights: shortcuts on the desktop and in the Start menu, start with
   Windows. Remove it like any other program: Windows *Settings* > *Apps* > *Installed apps* > LangCaret.
-- **Portable**: answer *No* and it just runs from its folder.
+- **Portable**: press *Just run it* and it runs from its folder.
 
 An icon appears near the clock (maybe under the `^` arrow); click it for **Settings**, **Pause**, **Start with
 Windows** and **Exit**. The desktop shortcut opens the settings. For scripts: `lang-caret.exe --install` and
