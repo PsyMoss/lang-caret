@@ -1,5 +1,5 @@
 //! Finds the text caret and the keyboard language of the window the user is typing in.
-use crate::logic::{label, plausible, Rect};
+use crate::logic::{is_game, label, plausible, Rect};
 use std::time::{Duration, Instant};
 use windows::core::Interface;
 use windows::Win32::Foundation::*;
@@ -23,6 +23,8 @@ pub struct Focus {
     pub label: String,
     pub caret: Option<(Rect, Source)>,
     pub fullscreen: bool,
+    /// The inside of a game window. Games draw their text cursor themselves, so Windows cannot tell where it is.
+    pub game: Option<Rect>,
 }
 
 pub struct Finder {
@@ -52,14 +54,15 @@ impl Finder {
             let ok = GetGUIThreadInfo(0, &mut gui).is_ok();
             let focus = if ok && !gui.hwndFocus.is_invalid() { gui.hwndFocus } else { fg };
             let label = language(focus);
-            if fullscreen(fg) {
-                return Some(Focus { label, caret: None, fullscreen: true });
+            let game = game(fg);
+            if game.is_some() || fullscreen(fg) {
+                return Some(Focus { label, caret: None, fullscreen: true, game });
             }
             let caret = (if ok { system_caret(&gui) } else { None })
                 .map(|r| (r, Source::System))
                 .or_else(|| msaa_caret(focus).map(|r| (r, Source::Msaa)))
                 .or_else(|| self.uia_caret().map(|r| (r, Source::Uia)));
-            Some(Focus { label, caret, fullscreen: false })
+            Some(Focus { label, caret, fullscreen: false, game: None })
         }
     }
 
@@ -153,11 +156,26 @@ pub fn iso_code(lang: u32) -> String {
     String::from_utf16_lossy(&buf[..(n.max(1) - 1) as usize])
 }
 
-/// Games and full-screen video: a window without a title bar that covers the whole monitor.
-unsafe fn fullscreen(hwnd: HWND) -> bool {
-    let mut class = [0u16; 32];
+unsafe fn class_name(hwnd: HWND) -> String {
+    let mut class = [0u16; 64];
     let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
-    if matches!(String::from_utf16_lossy(&class[..n]).as_str(), "Progman" | "WorkerW") {
+    String::from_utf16_lossy(&class[..n])
+}
+
+unsafe fn game(hwnd: HWND) -> Option<Rect> {
+    if !is_game(&class_name(hwnd)) {
+        return None;
+    }
+    let mut r = RECT::default();
+    GetClientRect(hwnd, &mut r).ok()?;
+    let mut p = POINT::default();
+    let _ = ClientToScreen(hwnd, &mut p);
+    Some(Rect { l: p.x, t: p.y, r: p.x + r.right, b: p.y + r.bottom }).filter(|r| r.r > r.l && r.b > r.t)
+}
+
+/// Full-screen video and the like: a window without a title bar that covers the whole monitor.
+unsafe fn fullscreen(hwnd: HWND) -> bool {
+    if matches!(class_name(hwnd).as_str(), "Progman" | "WorkerW") {
         return false;
     }
     let mut w = RECT::default();

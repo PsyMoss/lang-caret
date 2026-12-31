@@ -16,12 +16,14 @@ pub struct Strings {
     pub never: &'static str,
     /// `{}` is the number of seconds.
     pub after: &'static str,
+    pub games: &'static str,
     pub colors: &'static str,
     pub reset: &'static str,
     pub sample: &'static str,
     pub feedback: &'static str,
     pub update: &'static str,
     pub wait: &'static str,
+    pub install: &'static str,
     pub latest: &'static str,
     /// `{}` is the new version.
     pub available: &'static str,
@@ -33,36 +35,36 @@ static EN: Strings = Strings {
     tip: "LangCaret - keyboard language at the caret", title: "LangCaret - settings", settings: "Settings...",
     pause: "Pause", autostart: "Start with Windows", exit: "Exit",
     opacity: "Opacity", size: "Size", fade: "Fade out", never: "never", after: "after {} s without typing",
-    colors: "Colors: click a language to change", reset: "Reset all", sample: "This is how the label looks",
-    feedback: "Feedback", update: "Check for updates", wait: "Please wait...",
-    latest: "You have the latest version.", available: "Version {} is available. Update now?", failed: "The update did not work: ",
+    games: "Show in games (bottom left corner)", colors: "Colors: click a language to change", reset: "Reset all", sample: "This is how the label looks",
+    feedback: "Feedback", update: "Check for updates", wait: "Please wait...", install: "Update now",
+    latest: "You have the latest version.", available: "Version {} is available.", failed: "Update failed: ",
 };
 static RU: Strings = Strings {
     rtl: false, decimal: ',',
     tip: "LangCaret - язык у курсора", title: "LangCaret - настройки", settings: "Настройки...",
     pause: "Пауза", autostart: "Запускать вместе с Windows", exit: "Выход",
     opacity: "Непрозрачность", size: "Размер", fade: "Затухание", never: "не гаснет", after: "через {} с без набора",
-    colors: "Цвета: нажми на язык, чтобы изменить", reset: "Сбросить всё", sample: "Так выглядит метка",
-    feedback: "Отзыв", update: "Проверить обновления", wait: "Подождите...",
-    latest: "У вас последняя версия.", available: "Доступна версия {}. Обновить?", failed: "Обновить не удалось: ",
+    games: "Показывать в играх (слева внизу)", colors: "Цвета: нажми на язык, чтобы изменить", reset: "Сбросить всё", sample: "Так выглядит метка",
+    feedback: "Отзыв", update: "Проверить обновления", wait: "Подождите...", install: "Обновить",
+    latest: "У вас последняя версия.", available: "Доступна версия {}.", failed: "Обновить не удалось: ",
 };
 static UK: Strings = Strings {
     rtl: false, decimal: ',',
     tip: "LangCaret - мова біля курсора", title: "LangCaret - налаштування", settings: "Налаштування...",
     pause: "Пауза", autostart: "Запускати разом із Windows", exit: "Вихід",
     opacity: "Непрозорість", size: "Розмір", fade: "Згасання", never: "не гасне", after: "через {} с без набору",
-    colors: "Кольори: натисніть на мову, щоб змінити", reset: "Скинути все", sample: "Так виглядає мітка",
-    feedback: "Відгук", update: "Перевірити оновлення", wait: "Зачекайте...",
-    latest: "У вас остання версія.", available: "Доступна версія {}. Оновити?", failed: "Оновити не вдалося: ",
+    games: "Показувати в іграх (зліва внизу)", colors: "Кольори: натисніть на мову, щоб змінити", reset: "Скинути все", sample: "Так виглядає мітка",
+    feedback: "Відгук", update: "Перевірити оновлення", wait: "Зачекайте...", install: "Оновити",
+    latest: "У вас остання версія.", available: "Доступна версія {}.", failed: "Оновити не вдалося: ",
 };
 static HE: Strings = Strings {
     rtl: true, decimal: '.',
     tip: "LangCaret - שפת המקלדת ליד הסמן", title: "LangCaret - הגדרות", settings: "הגדרות...",
     pause: "השהיה", autostart: "הפעלה עם Windows", exit: "יציאה",
     opacity: "אטימות", size: "גודל", fade: "דעיכה", never: "אף פעם", after: "אחרי {} שניות ללא הקלדה",
-    colors: "צבעים: לחצו על שפה כדי לשנות", reset: "איפוס הכול", sample: "כך נראית התווית",
-    feedback: "משוב", update: "בדיקת עדכונים", wait: "נא להמתין...",
-    latest: "מותקנת הגרסה האחרונה.", available: "גרסה {} זמינה. לעדכן עכשיו?", failed: "העדכון נכשל: ",
+    games: "הצגה במשחקים (למטה משמאל)", colors: "צבעים: לחצו על שפה כדי לשנות", reset: "איפוס הכול", sample: "כך נראית התווית",
+    feedback: "משוב", update: "בדיקת עדכונים", wait: "נא להמתין...", install: "לעדכן עכשיו",
+    latest: "מותקנת הגרסה האחרונה.", available: "גרסה {} זמינה.", failed: "העדכון נכשל: ",
 };
 
 fn pick(iso: &str) -> &'static Strings {

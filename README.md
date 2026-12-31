@@ -17,10 +17,12 @@ any folder of yours and run it. The file is not signed, so Windows may warn you 
 - Follows the text cursor; if there is no room below the line, it moves above it.
 - Works with every keyboard language switched on in Windows, including right-to-left ones.
 - Settings with a live preview: opacity, size, fade-out delay, and a color for each language.
-- Hides itself in full-screen games and videos. Clicks go through it.
+- Hides itself in full-screen videos. Clicks go through it.
 - If an app does not report its text cursor, the label appears next to the mouse for 1.5 seconds after you switch
   the language.
 - Does not read what you type: it only asks Windows for the cursor position and the current layout.
+- In games it stays in the bottom left corner, near the chat (can be switched off): games draw their text cursor
+  themselves, so its position is unknown. Meant for World of Warcraft and many Unity, Unreal and Source games.
 - Uses the network only when you press **Check for updates**. The new version is downloaded from this page, verified,
   and started in place of the old one.
 

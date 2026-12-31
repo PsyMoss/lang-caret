@@ -1,4 +1,5 @@
 //! Settings kept in HKCU\Software\LangCaret and the window that edits them.
+use crate::dark;
 use crate::i18n::{t, Strings};
 use crate::logic::{self, Rect};
 use crate::update;
@@ -73,11 +74,29 @@ const ID_RESET: i32 = 300;
 const ID_COLOR: i32 = 400;
 const ID_FEEDBACK: i32 = 301;
 const ID_UPDATE: i32 = 302;
+const ID_STATUS: i32 = 303;
+const ID_GAMES: i32 = 304;
+const ID_GAMES_TEXT: i32 = 305;
+
+const GAMES_NAME: PCWSTR = w!("ShowInGames");
+static GAMES: AtomicU32 = AtomicU32::new(1);
+
+pub fn games() -> bool {
+    GAMES.load(Relaxed) != 0
+}
+
+unsafe fn set_games(win: HWND, on: bool) {
+    GAMES.store(on as u32, Relaxed);
+    write(KEY, GAMES_NAME, on as u32);
+    sync(win);
+}
 const FEEDBACK_URL: PCWSTR = w!("https://github.com/PsyMoss/lang-caret/issues/new/choose");
 
 /// What the update thread has found: Ok(None) = already the latest.
 type Found = Result<Option<update::Release>, String>;
 static FOUND: Mutex<Option<Found>> = Mutex::new(None);
+/// A newer version, waiting for the user to press the button again.
+static READY: Mutex<Option<update::Release>> = Mutex::new(None);
 const PER_ROW: i32 = 6;
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static SAMPLE: AtomicIsize = AtomicIsize::new(0);
@@ -101,6 +120,7 @@ fn write(key: PCWSTR, name: PCWSTR, v: u32) {
 }
 
 pub fn load() {
+    GAMES.store(read(KEY, GAMES_NAME).unwrap_or(1), Relaxed);
     for s in ALL {
         s.value.store(read(KEY, s.name).map_or(s.default, |v| v.clamp(s.min, s.max)), Relaxed);
     }
@@ -162,19 +182,19 @@ pub unsafe fn open(inst: HINSTANCE) {
         lpszClassName: class,
         hIcon: crate::icon(LIM_LARGE),
         hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-        hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as usize as _),
+        hbrBackground: dark::back(),
         ..Default::default()
     };
     RegisterClassW(&wc); // the second time it just fails: the class is already there
     let langs = installed();
     let rows = (langs.len() as i32 + PER_ROW - 1) / PER_ROW;
-    let bottom = 244 + rows * 34;
+    let bottom = 276 + rows * 34;
     let dpi = GetDpiForSystem() as i32;
     let px = |v: i32| v * dpi / 96;
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
     // Not topmost: the label is, and must stay above this window for the preview.
     let ex = if t().rtl { WS_EX_LAYOUTRTL } else { Default::default() };
-    let mut r = RECT { left: 0, top: 0, right: px(360), bottom: px(bottom + 112) };
+    let mut r = RECT { left: 0, top: 0, right: px(360), bottom: px(bottom + 134) };
     let _ = AdjustWindowRectEx(&mut r, style, false, ex);
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = ((GetSystemMetrics(SM_CXSCREEN) - ww) / 2, (GetSystemMetrics(SM_CYSCREEN) - wh) / 2);
@@ -182,8 +202,10 @@ pub unsafe fn open(inst: HINSTANCE) {
     let Ok(win) = CreateWindowExW(ex, class, PCWSTR(title.as_ptr()), style, x, y, ww, wh, None, None, Some(inst), None) else {
         return;
     };
+    dark::frame(win);
     WINDOW.store(win.0 as isize, Relaxed);
     *lock(&EDITED) = None;
+    *lock(&READY) = None;
     let font = CreateFontW(
         -px(14), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, 0, w!("Segoe UI"),
@@ -195,6 +217,7 @@ pub unsafe fn open(inst: HINSTANCE) {
             px(pos[1]), px(pos[2]), px(pos[3]), Some(win), Some(HMENU(id as isize as _)), Some(inst), None,
         )
         .unwrap_or_default();
+        dark::control(c);
         SendMessageW(c, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
         c
     };
@@ -205,11 +228,16 @@ pub unsafe fn open(inst: HINSTANCE) {
         let tr = child(w!("msctls_trackbar32"), &[0], tab | TBS_NOTICKS as i32, [12, y + 22, 336, 30], ID_TRACK + n);
         SendMessageW(tr, TBM_SETRANGE, Some(WPARAM(1)), Some(LPARAM((s.max << 16 | s.min) as isize)));
     }
+    // Dark check boxes keep black text, so the text is a control of its own.
+    let games = crate::wide(t().games);
+    child(w!("BUTTON"), &games, tab | BS_AUTOCHECKBOX, [20, 210, 18, 20], ID_GAMES);
+    const SS_NOTIFY: i32 = 0x100;
+    child(w!("STATIC"), &games, SS_NOTIFY, [44, 210, 296, 20], ID_GAMES_TEXT);
     sync(win);
-    child(w!("STATIC"), &crate::wide(t().colors), 0, [20, 210, 320, 20], -1);
+    child(w!("STATIC"), &crate::wide(t().colors), 0, [20, 242, 320, 20], -1);
     for (i, l) in langs.iter().enumerate() {
         let i = i as i32;
-        child(w!("BUTTON"), &crate::wide(l), tab | BS_OWNERDRAW, [20 + i % PER_ROW * 54, 236 + i / PER_ROW * 34, 48, 28], ID_COLOR + i);
+        child(w!("BUTTON"), &crate::wide(l), tab | BS_OWNERDRAW, [20 + i % PER_ROW * 54, 268 + i / PER_ROW * 34, 48, 28], ID_COLOR + i);
     }
     *lock(&LANGS) = langs;
     let sample = child(w!("STATIC"), &crate::wide(t().sample), 0, [20, bottom + 8, 200, 20], -1);
@@ -217,13 +245,16 @@ pub unsafe fn open(inst: HINSTANCE) {
     child(w!("BUTTON"), &crate::wide(t().feedback), tab, [20, bottom + 68, 90, 30], ID_FEEDBACK);
     child(w!("BUTTON"), &crate::wide(t().update), tab, [118, bottom + 68, 160, 30], ID_UPDATE);
     child(w!("STATIC"), &crate::wide(&format!("v{}", update::CURRENT)), 0, [290, bottom + 74, 60, 20], -1);
+    // SS_ENDELLIPSIS | SS_NOPREFIX
+    child(w!("STATIC"), &[0], 0x4080, [20, bottom + 106, 320, 20], ID_STATUS);
     SAMPLE.store(sample.0 as isize, Relaxed);
-    let _ = ShowWindow(win, SW_SHOW);
+    dark::show(win);
     let _ = SetForegroundWindow(win);
 }
 
 /// Put the current values on the sliders and their captions.
 unsafe fn sync(win: HWND) {
+    let _ = CheckDlgButton(win, ID_GAMES, if games() { BST_CHECKED } else { BST_UNCHECKED });
     for (i, s) in ALL.iter().enumerate() {
         if let Ok(tr) = GetDlgItem(Some(win), ID_TRACK + i as i32) {
             SendMessageW(tr, TBM_SETPOS, Some(WPARAM(1)), Some(LPARAM(s.get() as isize)));
@@ -241,7 +272,8 @@ unsafe fn choose_color(win: HWND, label: String) {
         hwndOwner: win,
         rgbResult: COLORREF(color(&label)),
         lpCustColors: custom.as_mut_ptr(),
-        Flags: CC_RGBINIT | CC_FULLOPEN,
+        Flags: CC_RGBINIT | CC_FULLOPEN | CC_ENABLEHOOK,
+        lpfnHook: Some(dark::dialog),
         ..Default::default()
     };
     if ChooseColorW(&mut cc).as_bool() {
@@ -256,6 +288,7 @@ unsafe fn reset(win: HWND) {
         s.value.store(s.default, Relaxed);
         write(KEY, s.name, s.default);
     }
+    set_games(win, true);
     let _ = RegDeleteTreeW(HKEY_CURRENT_USER, COLOR_KEY);
     lock(&COLORS).clear();
     sync(win);
@@ -272,36 +305,48 @@ unsafe fn in_background(job: impl FnOnce() -> Found + Send + 'static) {
 }
 
 unsafe fn set_update_button(ready: bool) {
+    let text = match (ready, lock(&READY).is_some()) {
+        (false, _) => t().wait,
+        (_, true) => t().install,
+        _ => t().update,
+    };
     if let Ok(b) = GetDlgItem(Some(window()), ID_UPDATE) {
-        let _ = SetWindowTextW(b, PCWSTR(crate::wide(if ready { t().update } else { t().wait }).as_ptr()));
+        let _ = SetWindowTextW(b, PCWSTR(crate::wide(text).as_ptr()));
         let _ = EnableWindow(b, ready);
     }
 }
 
+/// Show the answer inside the window itself: a system message box would be white.
 pub unsafe fn on_found() {
     let Some(found) = lock(&FOUND).take() else { return };
-    set_update_button(true);
-    let owner = Some(window()).filter(|w| !w.is_invalid());
-    let show = |text: &str, style| MessageBoxW(owner, PCWSTR(crate::wide(text).as_ptr()), crate::APP, style);
-    match found {
-        Ok(None) => {
-            show(t().latest, MB_ICONINFORMATION);
-        }
-        Err(e) => {
-            show(&format!("{}{e}", t().failed), MB_ICONWARNING);
-        }
+    let text = match found {
+        Ok(None) => t().latest.to_string(),
+        Err(e) => format!("{}{e}", t().failed),
         Ok(Some(r)) => {
-            if show(&t().available.replace("{}", &r.version), MB_YESNO | MB_ICONQUESTION) == IDYES {
-                in_background(move || {
-                    update::install(&r)?;
-                    crate::post(WM_CLOSE); // the new version is starting
-                    // This thread ends together with the program; no message is needed.
-                    std::thread::sleep(std::time::Duration::from_secs(30));
-                    Ok(None)
-                });
-            }
+            let text = t().available.replace("{}", &r.version);
+            *lock(&READY) = Some(r);
+            text
         }
-    }
+    };
+    set_update_button(true);
+    status(&text);
+}
+
+unsafe fn status(text: &str) {
+    let _ = SetDlgItemTextW(window(), ID_STATUS, PCWSTR(crate::wide(text).as_ptr()));
+}
+
+/// The first press looks for a new version, the second one installs it.
+unsafe fn on_update_button() {
+    status("");
+    let Some(r) = lock(&READY).take() else { return in_background(update::check) };
+    in_background(move || {
+        update::install(&r)?;
+        crate::post(WM_CLOSE); // the new version is starting
+        // This thread ends together with the program; no message is needed.
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        Ok(None)
+    });
 }
 
 unsafe extern "system" fn wndproc(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -323,10 +368,11 @@ unsafe extern "system" fn wndproc(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             match lang {
                 Some(l) => choose_color(win, l),
                 None if id == ID_RESET => reset(win),
+                None if id == ID_GAMES || id == ID_GAMES_TEXT => set_games(win, !games()),
                 None if id == ID_FEEDBACK => {
                     ShellExecuteW(Some(win), w!("open"), FEEDBACK_URL, None, None, SW_SHOWNORMAL);
                 }
-                None if id == ID_UPDATE => in_background(update::check),
+                None if id == ID_UPDATE => on_update_button(),
                 None => return LRESULT(0),
             }
             let _ = InvalidateRect(Some(win), None, true);
@@ -342,6 +388,14 @@ unsafe extern "system" fn wndproc(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 }
             }
             return LRESULT(1);
+        }
+        WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => return dark::colors(wp),
+        WM_NOTIFY => {
+            let n = &*(lp.0 as *const NMHDR);
+            if n.code == NM_CUSTOMDRAW && (ID_TRACK..ID_TRACK + ALL.len() as i32).contains(&(n.idFrom as i32)) {
+                return dark::slider(&*(lp.0 as *const NMCUSTOMDRAW));
+            }
+            return DefWindowProcW(win, msg, wp, lp);
         }
         WM_CLOSE => {
             let _ = DestroyWindow(win);

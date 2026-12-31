@@ -63,6 +63,17 @@ pub fn level(idle: u64, hold: u64) -> u8 {
     (100 - (100 * (idle - hold) / FADE_MS).min(100)) as u8
 }
 
+/// Window classes of World of Warcraft and of the common game engines.
+pub fn is_game(class: &str) -> bool {
+    matches!(class, "waApplication Window" | "UnityWndClass" | "UnrealWindow" | "SDL_app" | "Valve001")
+}
+
+/// A caret-like spot that puts a label `h` high into the bottom left corner of a game.
+pub fn corner(game: Rect, h: i32, gap: i32) -> Rect {
+    let b = game.b - h - 2 * gap;
+    Rect { l: game.l + gap, t: b - 1, r: game.l + gap + 1, b }
+}
+
 fn numbers(v: &str) -> Option<[u32; 3]> {
     let mut it = v.split('.').map(|p| p.parse().ok());
     let out = [it.next()??, it.next()??, it.next()??];
@@ -126,6 +137,16 @@ mod tests {
             assert_eq!(ink(color(l)), 0x00FF_FFFF, "{l}");
         }
         assert_eq!(ink(0x0000_FFFF), 0); // yellow
+    }
+
+    #[test]
+    fn label_in_a_game() {
+        assert!(is_game("waApplication Window"));
+        assert!(!is_game("Chrome_WidgetWin_1"));
+        let screen = Rect { l: 0, t: 0, r: 1920, b: 1080 };
+        let game = Rect { l: 20, t: 40, r: 1900, b: 1040 };
+        let (x, y) = place(corner(game, 17, 8), 26, 17, 8, screen);
+        assert_eq!((x, y), (28, 1040 - 8 - 17));
     }
 
     #[test]

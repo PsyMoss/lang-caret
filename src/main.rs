@@ -5,6 +5,7 @@
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
 mod caret;
+mod dark;
 mod i18n;
 mod logic;
 mod settings;
@@ -75,6 +76,9 @@ fn worker() {
                 last_label = f.label.clone();
                 active.1 = Instant::now();
             }
+            if let Some(g) = f.game.filter(|_| settings::games()) {
+                return Some((in_game(g), f.label, 100));
+            }
             if f.fullscreen {
                 return None;
             }
@@ -102,6 +106,17 @@ fn worker() {
             refresh();
         }
     }
+}
+
+/// Bottom left corner of the game: chats are usually there.
+fn in_game(g: Rect) -> Rect {
+    // SAFETY: plain queries.
+    let dy = unsafe {
+        let (mut dx, mut dy) = (96, 96);
+        let _ = GetDpiForMonitor(MonitorFromPoint(POINT { x: g.l, y: g.b - 1 }, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        dy as i32
+    };
+    logic::corner(g, 17 * dy * settings::SIZE.get() as i32 / 9600, 8 * dy / 96)
 }
 
 fn mouse() -> Option<Rect> {
@@ -300,6 +315,7 @@ fn main() -> windows::core::Result<()> {
             return Ok(());
         }
         settings::load();
+        dark::init();
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst, lpszClassName: APP, ..Default::default() };
         RegisterClassW(&wc);
