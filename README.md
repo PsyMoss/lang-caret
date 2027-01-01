@@ -37,6 +37,8 @@ settings window on top of the others. While the program is running, the desktop 
 
 ![Settings window](docs/settings.png)
 
+[All settings, menu items and command line options](docs/SETTINGS.md)
+
 ## Problems and ideas
 
 [Write here](https://github.com/PsyMoss/lang-caret/issues/new/choose), in any language, or press **Feedback** in the
