@@ -59,6 +59,22 @@ pub fn place(caret: Rect, w: i32, h: i32, gap: i32, work: Rect) -> (i32, i32) {
     (clamp(caret.l, work.l, work.r - w), clamp(y, work.t, work.b - h))
 }
 
+/// Start and Search are always drawn over other programs, so the label must stay outside of them.
+/// Returns its top and height; `px` converts sizes for the monitor's DPI.
+/// Search box in the taskbar: the free strip between the box and the menu, 12 px beyond the taskbar.
+/// Search box inside the menu: right above the menu, whose edge is 23 px above the caret.
+pub fn outside_menu(caret: Rect, h: i32, work: Rect, screen: Rect, px: impl Fn(i32) -> i32) -> (i32, i32) {
+    let free = |bar: i32| h.min(bar / 6 + px(12) - 1);
+    if caret.b <= work.t {
+        let h = free(work.t - screen.t);
+        (work.t + px(12) - h, h)
+    } else if caret.t >= work.b {
+        (work.b - px(12), free(screen.b - work.b))
+    } else {
+        ((caret.t - px(24) - h).max(screen.t), h)
+    }
+}
+
 /// Apps report garbage carets (zero height, or the whole text field): treat those as "no caret".
 pub fn plausible(c: Rect) -> bool {
     let (w, h) = (c.r - c.l, c.b - c.t);
@@ -144,6 +160,18 @@ mod tests {
         let work = Rect { l: -1920, t: 0, r: 0, b: 1040 };
         let c = Rect { l: -5, t: 10, r: -4, b: 30 };
         assert_eq!(place(c, 26, 16, 3, work), (-26, 33));
+    }
+
+    #[test]
+    fn windows_search() {
+        let screen = Rect { l: 0, t: 0, r: 1920, b: 1080 };
+        let put = |t, b, work| outside_menu(Rect { l: 620, t, r: 621, b }, 19, work, screen, |v| v);
+        let (small, big) = (Rect { t: 32, ..screen }, Rect { t: 48, ..screen });
+        assert_eq!(put(8, 24, small), (28, 16)); // little room: a bit smaller
+        assert_eq!(put(14, 34, big), (41, 19));
+        assert_eq!(put(83, 102, big), (40, 19)); // the menu starts at 60
+        assert_eq!(put(1046, 1066, Rect { b: 1032, ..screen }), (1020, 19));
+        assert_eq!(put(300, 325, Rect { b: 1032, ..screen }), (257, 19));
     }
 
     #[test]

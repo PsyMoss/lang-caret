@@ -238,6 +238,11 @@ unsafe fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&class[..n])
 }
 
+/// Start, Search and other parts of Windows that are drawn over every program. Apps have another class in front.
+pub unsafe fn system_menu(hwnd: HWND) -> bool {
+    class_name(hwnd) == "Windows.UI.Core.CoreWindow"
+}
+
 unsafe fn game(hwnd: HWND) -> Option<Rect> {
     if !is_game(&class_name(hwnd)) {
         return None;

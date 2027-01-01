@@ -163,9 +163,18 @@ unsafe fn update(hwnd: HWND) {
     let px = |v: i32| v * dy as i32 * settings::SIZE.get() as i32 / 9600;
     let alpha = 255 * settings::OPACITY.get() * level as u32 / 10_000;
     let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha as u8, LWA_ALPHA);
-    let (w, h) = (px(8 + 9 * text.chars().count() as i32), px(17));
-    let wk = mi.rcWork;
-    let (x, y) = logic::place(caret, w, h, 8 * dy as i32 / 96, Rect { l: wk.left, t: wk.top, r: wk.right, b: wk.bottom });
+    let rect = |r: RECT| Rect { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    let (work, dpi) = (rect(mi.rcWork), |v: i32| v * dy as i32 / 96);
+    let full = px(17);
+    let wide = px(8 + 9 * text.chars().count() as i32);
+    let (x, y, w, h) = if caret::system_menu(GetForegroundWindow()) {
+        let (y, h) = logic::outside_menu(caret, full, work, rect(mi.rcMonitor), dpi);
+        let w = wide * h / full.max(1);
+        (caret.l.min(work.r - w).max(work.l), y, w, h)
+    } else {
+        let (x, y) = logic::place(caret, wide, full, dpi(8), work);
+        (x, y, wide, full)
+    };
     let _ = SetWindowRgn(hwnd, Some(CreateRoundRectRgn(0, 0, w + 1, h + 1, px(6), px(6))), false);
     let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     let _ = InvalidateRect(Some(hwnd), None, false);
