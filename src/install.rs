@@ -1,7 +1,7 @@
 //! Installation for the current user, no administrator rights: the program in %LOCALAPPDATA%\Programs, shortcuts on the
 //! desktop and in the Start menu, start with Windows, and an entry in "Installed apps" that removes it all.
 use crate::i18n::t;
-use crate::{update, wide, APP, RUN_KEY};
+use crate::{update, wide, APP, APPROVED_KEY, RUN_KEY};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use windows::core::{w, Interface, GUID, PCWSTR};
@@ -245,6 +245,7 @@ pub fn uninstall(quiet: bool) -> Res<()> {
     // SAFETY: deleting this program's own keys and value.
     unsafe {
         let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP);
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED_KEY, APP);
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, UNINSTALL_KEY);
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, SETTINGS_KEY);
     }

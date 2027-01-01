@@ -27,6 +27,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::{LoadIconMetric, LIM_SMALL, _LI_METRIC};
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -42,6 +43,8 @@ const CMD_AUTOSTART: usize = 2;
 const CMD_EXIT: usize = 3;
 const CMD_SETTINGS: usize = 4;
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
+/// Windows keeps the choice made in Task Manager or Settings > Apps > Startup here.
+const APPROVED_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
 const APP: PCWSTR = w!("LangCaret");
 
 /// What the window must show: caret, text, visibility 0..=100. None = hidden.
@@ -70,8 +73,14 @@ fn worker() {
     let mut last_label = String::new();
     let mut switched: Option<Instant> = None;
     let mut active = (Rect::default(), Instant::now());
+    let mut input = (0, Instant::now());
+    let mut fading = false;
     loop {
-        std::thread::sleep(TICK);
+        let now = last_input();
+        if now != input.0 {
+            input = (now, Instant::now());
+        }
+        std::thread::sleep(Duration::from_millis(logic::pause(input.1.elapsed().as_millis() as u64, fading)));
         let next = if PAUSED.load(Relaxed) { None } else { finder.look() }.and_then(|f| {
             if f.label != last_label {
                 if !last_label.is_empty() {
@@ -103,6 +112,7 @@ fn worker() {
             Some((r, edited)) => Some((r, edited.unwrap_or_else(|| last_label.clone()), 100)),
             None => next,
         };
+        fading = next.as_ref().is_some_and(|n| n.2 < 100);
         let mut cur = SHOW.lock().unwrap_or_else(|e| e.into_inner());
         if *cur != next {
             *cur = next;
@@ -110,6 +120,14 @@ fn worker() {
             refresh();
         }
     }
+}
+
+/// Changes with every key press and mouse movement in any program.
+fn last_input() -> u32 {
+    let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, ..Default::default() };
+    // SAFETY: out-pointer to a live local.
+    let _ = unsafe { GetLastInputInfo(&mut i) };
+    i.dwTime
 }
 
 /// Bottom left corner of the game: chats are usually there.
@@ -213,13 +231,18 @@ unsafe fn draw_label(dc: HDC, mut rc: RECT, text: &str, font_px: i32) {
 }
 
 unsafe fn autostart_on() -> bool {
-    RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, APP, RRF_RT_REG_SZ, None, None, None).is_ok()
+    let mut state = [0u8; 12];
+    let mut n = state.len() as u32;
+    // An odd first byte means "switched off"; the value may be missing.
+    let _ = RegGetValueW(HKEY_CURRENT_USER, APPROVED_KEY, APP, RRF_RT_REG_BINARY, None, Some(state.as_mut_ptr() as _), Some(&mut n));
+    state[0] & 1 == 0 && RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, APP, RRF_RT_REG_SZ, None, None, None).is_ok()
 }
 
 unsafe fn toggle_autostart() {
     if autostart_on() {
         let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP);
     } else if let Ok(exe) = std::env::current_exe() {
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED_KEY, APP);
         let v = wide(&format!("\"{}\"", exe.display()));
         let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP, REG_SZ.0, Some(v.as_ptr() as _), (v.len() * 2) as u32);
     }

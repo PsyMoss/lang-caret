@@ -92,6 +92,12 @@ pub fn level(idle: u64, hold: u64) -> u8 {
     (100 - (100 * (idle - hold) / FADE_MS).min(100)) as u8
 }
 
+/// Pause between two looks at the caret, in ms. Without the keyboard and the mouse the caret stays where it is, so there is
+/// no need to hurry; `busy` = the label is fading, which must look smooth.
+pub fn pause(since_input: u64, busy: bool) -> u64 {
+    if busy || since_input < 1000 { 33 } else { 150 }
+}
+
 /// Window classes of World of Warcraft and of the common game engines.
 pub fn is_game(class: &str) -> bool {
     matches!(class, "waApplication Window" | "UnityWndClass" | "UnrealWindow" | "SDL_app" | "Valve001")
@@ -125,6 +131,15 @@ pub fn parse_release(text: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slows_down_when_idle() {
+        assert_eq!(pause(0, false), 33);
+        assert_eq!(pause(999, false), 33);
+        assert_eq!(pause(1000, false), 150);
+        assert_eq!(pause(60_000, true), 33);
+    }
+
     const WORK: Rect = Rect { l: 0, t: 0, r: 1920, b: 1040 };
 
     #[test]
