@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "lang-caret"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "embed-resource",
  "windows",
