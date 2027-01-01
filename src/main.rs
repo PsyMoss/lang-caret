@@ -1,6 +1,7 @@
 //! Shows the current keyboard language (EN / RU / HE / UA ...) right under the text caret.
-//!   lang-caret                run (icon near the clock)
-//!   lang-caret --settings    the same, with the settings open
+//!   lang-caret                run (icon near the clock, or the settings on top: the user's choice); if it is already
+//!                             running, open its settings
+//!   lang-caret --settings    the same, always with the settings open
 //!   lang-caret --install     install for the current user without questions; --uninstall [--quiet] removes it
 //!   lang-caret --update       update to the latest release without questions
 //!   lang-caret --probe 10     print for 10 s what is detected, show nothing
@@ -249,7 +250,10 @@ unsafe fn menu(hwnd: HWND) {
             PAUSED.fetch_xor(true, Relaxed);
         }
         CMD_SETTINGS => open_settings(),
-        CMD_AUTOSTART => toggle_autostart(),
+        CMD_AUTOSTART => {
+            toggle_autostart();
+            settings::sync(settings::window());
+        }
         CMD_EXIT => {
             let _ = DestroyWindow(hwnd);
         }
@@ -349,7 +353,7 @@ fn main() -> windows::core::Result<()> {
         HWND_LABEL.store(hwnd.0 as isize, Relaxed);
         tray(hwnd, NIM_ADD);
         std::thread::spawn(worker);
-        if args.get(1).is_some_and(|a| a == "--settings") {
+        if settings::open_at_start() || args.get(1).is_some_and(|a| a == "--settings") {
             post(WM_SETTINGS);
         }
         let mut m = MSG::default();

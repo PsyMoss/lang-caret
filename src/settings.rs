@@ -78,6 +78,26 @@ const ID_STATUS: i32 = 303;
 const ID_GAMES: i32 = 304;
 const ID_GAMES_TEXT: i32 = 305;
 
+const ID_AUTOSTART: i32 = 306;
+const ID_AUTOSTART_TEXT: i32 = 307;
+/// Two radio buttons, their texts follow: +0 stay near the clock, +1 open this window.
+const ID_START: i32 = 308;
+const ID_START_TEXT: i32 = 310;
+
+const OPEN_NAME: PCWSTR = w!("OpenAtStart");
+static OPEN_AT_START: AtomicU32 = AtomicU32::new(0);
+
+/// Show this window when the program starts? Otherwise only the icon near the clock appears.
+pub fn open_at_start() -> bool {
+    OPEN_AT_START.load(Relaxed) != 0
+}
+
+unsafe fn set_open_at_start(win: HWND, on: bool) {
+    OPEN_AT_START.store(on as u32, Relaxed);
+    write(KEY, OPEN_NAME, on as u32);
+    sync(win);
+}
+
 const GAMES_NAME: PCWSTR = w!("ShowInGames");
 static GAMES: AtomicU32 = AtomicU32::new(1);
 
@@ -121,6 +141,7 @@ fn write(key: PCWSTR, name: PCWSTR, v: u32) {
 
 pub fn load() {
     GAMES.store(read(KEY, GAMES_NAME).unwrap_or(1), Relaxed);
+    OPEN_AT_START.store(read(KEY, OPEN_NAME).unwrap_or(0), Relaxed);
     for s in ALL {
         s.value.store(read(KEY, s.name).map_or(s.default, |v| v.clamp(s.min, s.max)), Relaxed);
     }
@@ -168,9 +189,18 @@ unsafe fn installed() -> Vec<String> {
     out
 }
 
+/// Above all ordinary windows. At the start of Windows a program may not take the foreground, so the window is made
+/// topmost for a moment; it does not stay so, because the label must be above it for the preview.
+unsafe fn raise(win: HWND) {
+    for z in [HWND_TOPMOST, HWND_NOTOPMOST] {
+        let _ = SetWindowPos(win, Some(z), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    let _ = SetForegroundWindow(win);
+}
+
 pub unsafe fn open(inst: HINSTANCE) {
     if !window().is_invalid() {
-        let _ = SetForegroundWindow(window());
+        raise(window());
         return;
     }
     let icc = INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_BAR_CLASSES };
@@ -188,7 +218,7 @@ pub unsafe fn open(inst: HINSTANCE) {
     RegisterClassW(&wc); // the second time it just fails: the class is already there
     let langs = installed();
     let rows = (langs.len() as i32 + PER_ROW - 1) / PER_ROW;
-    let bottom = 276 + rows * 34;
+    let bottom = 352 + rows * 34;
     let dpi = GetDpiForSystem() as i32;
     let px = |v: i32| v * dpi / 96;
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
@@ -229,15 +259,24 @@ pub unsafe fn open(inst: HINSTANCE) {
         SendMessageW(tr, TBM_SETRANGE, Some(WPARAM(1)), Some(LPARAM((s.max << 16 | s.min) as isize)));
     }
     // Dark check boxes keep black text, so the text is a control of its own.
-    let games = crate::wide(t().games);
-    child(w!("BUTTON"), &games, tab | BS_AUTOCHECKBOX, [20, 210, 18, 20], ID_GAMES);
+    let group = WS_GROUP.0 as i32;
     const SS_NOTIFY: i32 = 0x100;
-    child(w!("STATIC"), &games, SS_NOTIFY, [44, 210, 296, 20], ID_GAMES_TEXT);
+    let choices = [
+        (t().games, tab | BS_AUTOCHECKBOX, ID_GAMES, ID_GAMES_TEXT),
+        (t().autostart, tab | BS_AUTOCHECKBOX, ID_AUTOSTART, ID_AUTOSTART_TEXT),
+        (t().start_hidden, tab | group | BS_AUTORADIOBUTTON, ID_START, ID_START_TEXT),
+        (t().start_open, BS_AUTORADIOBUTTON, ID_START + 1, ID_START_TEXT + 1),
+    ];
+    for (i, (text, style, id, id_text)) in choices.into_iter().enumerate() {
+        let (text, y) = (crate::wide(text), 210 + 26 * i as i32);
+        child(w!("BUTTON"), &text, style, [20, y, 18, 20], id);
+        child(w!("STATIC"), &text, SS_NOTIFY, [44, y, 296, 20], id_text);
+    }
     sync(win);
-    child(w!("STATIC"), &crate::wide(t().colors), 0, [20, 242, 320, 20], -1);
+    child(w!("STATIC"), &crate::wide(t().colors), group, [20, 318, 320, 20], -1);
     for (i, l) in langs.iter().enumerate() {
         let i = i as i32;
-        child(w!("BUTTON"), &crate::wide(l), tab | BS_OWNERDRAW, [20 + i % PER_ROW * 54, 268 + i / PER_ROW * 34, 48, 28], ID_COLOR + i);
+        child(w!("BUTTON"), &crate::wide(l), tab | BS_OWNERDRAW, [20 + i % PER_ROW * 54, 344 + i / PER_ROW * 34, 48, 28], ID_COLOR + i);
     }
     *lock(&LANGS) = langs;
     let sample = child(w!("STATIC"), &crate::wide(t().sample), 0, [20, bottom + 8, 200, 20], -1);
@@ -249,12 +288,19 @@ pub unsafe fn open(inst: HINSTANCE) {
     child(w!("STATIC"), &[0], 0x4080, [20, bottom + 106, 320, 20], ID_STATUS);
     SAMPLE.store(sample.0 as isize, Relaxed);
     dark::show(win);
-    let _ = SetForegroundWindow(win);
+    raise(win);
 }
 
-/// Put the current values on the sliders and their captions.
-unsafe fn sync(win: HWND) {
-    let _ = CheckDlgButton(win, ID_GAMES, if games() { BST_CHECKED } else { BST_UNCHECKED });
+/// Put the current values on the controls and their captions.
+pub unsafe fn sync(win: HWND) {
+    for (id, on) in [
+        (ID_GAMES, games()),
+        (ID_AUTOSTART, crate::autostart_on()),
+        (ID_START, !open_at_start()),
+        (ID_START + 1, open_at_start()),
+    ] {
+        let _ = CheckDlgButton(win, id, if on { BST_CHECKED } else { BST_UNCHECKED });
+    }
     for (i, s) in ALL.iter().enumerate() {
         if let Ok(tr) = GetDlgItem(Some(win), ID_TRACK + i as i32) {
             SendMessageW(tr, TBM_SETPOS, Some(WPARAM(1)), Some(LPARAM(s.get() as isize)));
@@ -289,6 +335,7 @@ unsafe fn reset(win: HWND) {
         write(KEY, s.name, s.default);
     }
     set_games(win, true);
+    set_open_at_start(win, false);
     let _ = RegDeleteTreeW(HKEY_CURRENT_USER, COLOR_KEY);
     lock(&COLORS).clear();
     sync(win);
@@ -369,6 +416,12 @@ unsafe extern "system" fn wndproc(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 Some(l) => choose_color(win, l),
                 None if id == ID_RESET => reset(win),
                 None if id == ID_GAMES || id == ID_GAMES_TEXT => set_games(win, !games()),
+                None if id == ID_AUTOSTART || id == ID_AUTOSTART_TEXT => {
+                    crate::toggle_autostart();
+                    sync(win);
+                }
+                None if id == ID_START || id == ID_START_TEXT => set_open_at_start(win, false),
+                None if id == ID_START + 1 || id == ID_START_TEXT + 1 => set_open_at_start(win, true),
                 None if id == ID_FEEDBACK => {
                     ShellExecuteW(Some(win), w!("open"), FEEDBACK_URL, None, None, SW_SHOWNORMAL);
                 }

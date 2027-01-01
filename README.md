@@ -17,7 +17,8 @@ and press *Install*. The file is not signed, so Windows may warn you the first t
 - **Portable**: press *Just run it* and it runs from its folder.
 
 An icon appears near the clock (maybe under the `^` arrow); click it for **Settings**, **Pause**, **Start with
-Windows** and **Exit**. The desktop shortcut opens the settings. For scripts: `lang-caret.exe --install` and
+Windows** and **Exit**. In the settings you choose what a start looks like: only the icon near the clock, or the
+settings window on top of the others. While the program is running, the desktop shortcut opens the settings. For scripts: `lang-caret.exe --install` and
 `--uninstall --quiet`.
 
 ## Features

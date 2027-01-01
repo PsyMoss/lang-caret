@@ -152,10 +152,16 @@ pub fn install() -> Res<()> {
     std::process::Command::new(&exe).arg("--settings").current_dir(dir).spawn().map(|_| ()).map_err(text)
 }
 
-/// After an update: "Installed apps" must show the new version.
+/// After an update: "Installed apps" must show the new version, and the shortcuts of versions before 0.4.0 always opened
+/// the settings. A shortcut the user has deleted stays deleted.
 pub fn refresh_version() {
     if let (true, Ok(exe)) = (installed(), target()) {
         let _ = register(&exe);
+        for f in [&FOLDERID_Programs, &FOLDERID_Desktop] {
+            if let Some(link) = folder(f).ok().map(|d| d.join("LangCaret.lnk")).filter(|l| l.exists()) {
+                let _ = shortcut(&link, &exe);
+            }
+        }
     }
 }
 
@@ -210,7 +216,7 @@ fn close_running() {
     }
 }
 
-/// `--settings`: a click on the shortcut always shows something, even if the program was not running.
+/// No arguments: the user's choice decides whether the settings open; if the program is running, they always do.
 fn shortcut(file: &Path, exe: &Path) -> windows::core::Result<()> {
     let (file, dir) = (wide(&file.to_string_lossy()), wide(&exe.parent().unwrap_or(exe).to_string_lossy()));
     let (exe, tip) = (wide(&exe.to_string_lossy()), wide(t().tip));
@@ -219,7 +225,6 @@ fn shortcut(file: &Path, exe: &Path) -> windows::core::Result<()> {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         link.SetPath(PCWSTR(exe.as_ptr()))?;
-        link.SetArguments(w!("--settings"))?;
         link.SetWorkingDirectory(PCWSTR(dir.as_ptr()))?;
         link.SetIconLocation(PCWSTR(exe.as_ptr()), 0)?;
         link.SetDescription(PCWSTR(tip.as_ptr()))?;
